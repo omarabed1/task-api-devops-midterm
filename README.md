@@ -1,63 +1,66 @@
-# Task API — uniform course starter (v1)
-
-This is the **starting point**, not a complete midterm solution. Work in pairs; preserve commit/PR evidence.
+# Task API — From Code to Green CI
+Course FastAPI starter with DevOps tests, Ruff, Docker, Compose and GitHub Actions.
 
 ## Prerequisites
-Python 3.11+; Git; Ubuntu on WSL2 or Linux; Docker for later assignment steps.
-Run all shell commands from the project root in Ubuntu; use VS Code for editing.
+Git, Python 3.11+, Ubuntu/WSL2 or Linux, curl, Docker Engine/Desktop with Compose v2.
 
-## First run (Ubuntu terminal)
+## Clean clone and local execution
+Clone the repository using its GitHub clone URL; run all commands in the repository root.
 ```bash
-cd task-api-starter
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
-python -m uvicorn app.main:app --reload
-```
-Visit http://127.0.0.1:8000/docs and http://127.0.0.1:8000/health .
-First run creates `data/tasks.db` (SQLite). Stop server with Ctrl+C.
-
-## Seed data (optional)
-In a *second* terminal inside the root, with venv active:
-```bash
-python -m app.seed
-```
-Seed is idempotent based on title; repeats do not add duplicates.
-
-## Test / lint (baseline only)
-```bash
-python -m pytest -v
+unset DATABASE_URL
 python -m ruff check .
-```
-There are only **two smoke tests**. You must add >=4 meaningful tests for M3.
-
-## API examples (server must be running)
-```bash
-curl -i http://127.0.0.1:8000/health
-curl -i http://127.0.0.1:8000/tasks
-curl -i -X POST http://127.0.0.1:8000/tasks -H 'Content-Type: application/json' -d '{"title":"Review PR"}'
-curl -i -X PATCH http://127.0.0.1:8000/tasks/1 -H 'Content-Type: application/json' -d '{"status":"done"}'
-curl -i -X DELETE http://127.0.0.1:8000/tasks/1
-```
-`PATCH` and `DELETE` on id 1 work only if id 1 exists. Check IDs via GET /tasks.
-
-## PostgreSQL option
-You must run a PostgreSQL service **separately** (later via Compose in the assignment).
-Set `DATABASE_URL` in Ubuntu shell before starting app:
-```bash
-export DATABASE_URL='postgresql+psycopg://taskuser:YOUR_PASSWORD@localhost:5432/taskdb'
+python -m pytest -v
 python -m uvicorn app.main:app --reload
 ```
-Host `localhost` is suitable when PostgreSQL is accessible at that address from the running process. **Inside an API Compose container, use the PostgreSQL service name** (e.g., `db`) as the host; `localhost` points back to the API container. Never commit credentials or `.env`.
+Visit http://127.0.0.1:8000/docs and http://127.0.0.1:8000/health.
+SQLite data is stored in data/tasks.db. Stop the server before using Docker.
 
-## Assignment work deliberately NOT provided
-No Dockerfile, no `compose.yaml`, no GitHub Actions workflow, and no completed PR/review history. Students create these and document E1–E6.
+## Docker
+```bash
+docker build -t task-api:local .
+docker run -d --name task-api-local -p 8000:8000 task-api:local
+curl -i http://127.0.0.1:8000/health
+docker logs task-api-local
+docker rm -f task-api-local
+```
+Wait for startup before sending the health request.
 
-## Common problems
-- `ModuleNotFoundError`: activate venv, install requirements, run from project root.
-- DB file error: ensure `data/` exists and working directory is the repository root.
-- Port busy: stop earlier server (`Ctrl+C`) or choose another port (`--port 8001`).
-- PostgreSQL connection refused: DB server not running/URL/host/port incorrect; SQLite works without PostgreSQL.
-- `404` on update/delete: ID does not exist; create a task first.
+## Compose and PostgreSQL
+```bash
+cp .env.example .env
+# Edit .env: use the same local URL-safe password in POSTGRES_PASSWORD and DATABASE_URL.
+docker compose up -d --build
+docker compose ps
+curl -i -X POST http://127.0.0.1:8000/tasks -H 'Content-Type: application/json' -d '{"title":"Persist me"}'
+curl -i http://127.0.0.1:8000/tasks
+docker compose down
+docker compose up -d
+curl -i http://127.0.0.1:8000/tasks
+```
+Wait until the API starts before curl. Record the exact task ID before and after restart;
+the named volume preserves it. Never use down -v during this experiment. The DB hostname
+inside the API container is db, not localhost. /health only measures API liveness.
 
-Refer to `docs/API_SPEC.md` and `evidence/MIDTERM_EVIDENCE.md`.
+## API contract
+See docs/API_SPEC.md and interactive /docs. POST creates a todo task; PATCH changes status;
+DELETE returns 204 on success; invalid input returns 422 and missing IDs return 404.
+
+## CI and review
+The workflow runs on pull requests to main and pushes to main. It installs dependencies,
+runs Ruff and pytest, then builds a Docker image. The author must not approve or merge
+their own PR. Only merge after a peer review and green CI.
+
+## Troubleshooting
+- Import error: activate the venv, install requirements-dev.txt, run from project root.
+- SQLite error: ensure data/ exists and DATABASE_URL is unset.
+- Port occupied: stop previous app/container before starting another.
+- Docker build failure: inspect COPY requirements.txt order.
+- Container exits: docker ps -a and docker logs.
+- DB error: docker compose ps and docker compose logs api db; check hostname, credentials, readiness.
+- Data missing: check named volume and never run down -v unless intentional.
+- CI not triggered: open a PR against main and check the Actions tab.
+
+See docs/ENGINEERING_DECISIONS.md and evidence/MIDTERM_EVIDENCE.md.
